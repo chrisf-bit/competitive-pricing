@@ -60,6 +60,11 @@ type Launch = {
   auth: string;
   registration: string;
   activityId: string;
+  /** Whether the LMS actually passed an activity id on the launch URL.
+   *  Completion can only be recorded by the LMS against the real launched
+   *  activity, so if this is false we're on the namespace fallback and the
+   *  LMS may not flip the lesson to Completed. */
+  activityIdProvided: boolean;
   actor: XapiActor | null;
 };
 
@@ -89,11 +94,16 @@ function readLaunch(): Launch {
       actor = null;
     }
   }
+  // Docebo passes `activity_id`; accept the `activityId` spelling too in
+  // case a different LMS/config uses it, so completion still targets the
+  // launched activity rather than silently falling back to the namespace.
+  const launchActivityId = q.get('activity_id') || q.get('activityId') || '';
   return {
     endpoint,
     auth: q.get('auth') || '',
     registration: q.get('registration') || '',
-    activityId: q.get('activity_id') || `${NS}`,
+    activityId: launchActivityId || `${NS}`,
+    activityIdProvided: !!launchActivityId,
     actor,
   };
 }
@@ -216,14 +226,25 @@ function statement(
 
 const STORAGE_BUFFER = 'rateRight:xapi:buffer';
 
-// Keep a local record of every statement so nothing is lost if the LRS
-// is briefly unreachable (mirrors the feedback-button posture). Capped so
-// it can never grow unbounded.
-function buffer(s: Statement) {
+// Durable outbox. Every statement is buffered BEFORE it is sent and only
+// removed once the LRS confirms it stored (2xx, or 409 = already stored).
+// Anything still buffered when the tab closes - a transient LRS failure, a
+// page torn down mid-POST (notably the end-of-run `completed` statement) -
+// is re-sent on the next launch (flushBuffer in xapiInitialized). Statement
+// ids are stable, so the LRS dedupes a replay and the duplicate is
+// harmless. This is what makes completion/score survive a blip instead of
+// being lost for good. Capped so it can never grow unbounded.
+function readBuffer(): Statement[] {
   try {
     const raw = localStorage.getItem(STORAGE_BUFFER);
-    const arr: Statement[] = raw ? JSON.parse(raw) : [];
-    arr.push(s);
+    return raw ? (JSON.parse(raw) as Statement[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBuffer(arr: Statement[]): void {
+  try {
     while (arr.length > 500) arr.shift();
     localStorage.setItem(STORAGE_BUFFER, JSON.stringify(arr));
   } catch {
@@ -231,8 +252,20 @@ function buffer(s: Statement) {
   }
 }
 
-function post(s: Statement) {
-  buffer(s);
+/** Record a statement in the outbox (deduped by its stable id). */
+function buffer(s: Statement): void {
+  const arr = readBuffer();
+  if (!arr.some((x) => x.id === s.id)) arr.push(s);
+  writeBuffer(arr);
+}
+
+/** Drop a statement from the outbox once the LRS has confirmed it. */
+function unbuffer(id: unknown): void {
+  writeBuffer(readBuffer().filter((x) => x.id !== id));
+}
+
+/** POST one statement; remove it from the outbox only on confirmation. */
+function send(s: Statement): void {
   if (!isXapiLaunch()) return;
   // One statement per request - a rejected statement can never drop
   // others, and the LMS marks completion from the launched-activity one.
@@ -242,12 +275,30 @@ function post(s: Statement) {
       headers: headers(),
       body: JSON.stringify([s]),
       keepalive: true,
-    }).catch(() => {
-      /* fire-and-forget; buffered above */
-    });
+    })
+      .then((res) => {
+        // 2xx = stored; 409 = conflict/duplicate id = already stored.
+        // Either way it's safely in the LRS, so stop retrying it.
+        if (res && (res.ok || res.status === 409)) unbuffer(s.id);
+        /* other statuses (incl. transient 5xx / auth) stay buffered */
+      })
+      .catch(() => {
+        /* network failure - stays buffered for replay */
+      });
   } catch {
-    /* ignore */
+    /* stays buffered for replay */
   }
+}
+
+function post(s: Statement): void {
+  buffer(s);
+  send(s);
+}
+
+/** Re-send any statements a prior session buffered but never confirmed. */
+function flushBuffer(): void {
+  if (!isXapiLaunch()) return;
+  for (const s of readBuffer()) send(s);
 }
 
 /** Raw emit for a scored interaction (stars 0-3 + normalized 0-100). */
@@ -271,6 +322,9 @@ function emitInteraction(
 
 /** Session start. */
 export function xapiInitialized() {
+  // Re-send anything a previous session couldn't confirm (e.g. a completion
+  // statement lost when the tab closed before its POST landed).
+  flushBuffer();
   post(
     statement(
       { id: 'initialized', word: 'initialized' },
@@ -387,6 +441,18 @@ export function xapiLevelMilestone(
  */
 export function xapiCompleted(score: number) {
   const pct = Math.max(0, Math.min(100, Math.round(score)));
+  if (isXapiLaunch() && !LAUNCH.activityIdProvided) {
+    // No activity id on the launch URL: completion is going to the
+    // namespace fallback, which the LMS cannot flip the lesson on. Make it
+    // visible rather than silently failing to record completion.
+    try {
+      console.warn(
+        '[xAPI] No activity_id on launch URL - completion is targeting the fallback id; the LMS may not record course completion.',
+      );
+    } catch {
+      /* ignore */
+    }
+  }
   post({
     id: uuid(),
     timestamp: new Date().toISOString(),
@@ -406,12 +472,18 @@ export function xapiCompleted(score: number) {
 
 function stateUrl(stateId: string): string | null {
   if (!isXapiLaunch() || !LAUNCH.actor) return null;
+  // Scope the resume document to activity + agent ONLY - deliberately NOT
+  // by registration. Docebo mints a new `registration` on each launch, so
+  // a registration-scoped State document would be a different (empty) doc
+  // every return, wiping all progress. Scoping to activity+agent makes the
+  // resume document stable across launches/attempts for the same learner,
+  // which is what lets them come back and continue. (An explicit in-app
+  // reset deletes it via deleteState - see clearPersistedState.)
   const params = new URLSearchParams({
     activityId: LAUNCH.activityId,
     agent: JSON.stringify(LAUNCH.actor),
     stateId,
   });
-  if (LAUNCH.registration) params.set('registration', LAUNCH.registration);
   return `${LAUNCH.endpoint}activities/state?${params.toString()}`;
 }
 
@@ -441,6 +513,23 @@ export function putState(stateId: string, data: unknown): void {
       body: JSON.stringify(data),
       keepalive: true,
     }).catch(() => {
+      /* fire-and-forget */
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * DELETE the resume document. Needed because the State doc is now scoped
+ * to activity + agent (not registration), so it no longer self-clears on a
+ * new launch - an explicit reset must remove it. No-ops outside a launch.
+ */
+export function deleteState(stateId: string): void {
+  const url = stateUrl(stateId);
+  if (!url) return;
+  try {
+    void fetch(url, { method: 'DELETE', headers: headers() }).catch(() => {
       /* fire-and-forget */
     });
   } catch {

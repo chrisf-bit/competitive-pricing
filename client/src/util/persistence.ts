@@ -1,5 +1,5 @@
 import type { GameState, ParityRegime, KnowledgeCheckResult } from '../types';
-import { isXapiLaunch, getState, putState, launchActorName } from './xapi';
+import { isXapiLaunch, getState, putState, deleteState, launchActorName } from './xapi';
 
 /**
  * Slim slice of game state that survives a reload / resume. Excludes
@@ -161,9 +161,11 @@ export function clearPersistedState(): void {
   } catch {
     // ignore
   }
-  // In an LMS the resume document is keyed by the launch registration, so
-  // a fresh attempt (new registration) already starts empty - nothing to
-  // clear on the LRS side here.
+  // The LRS resume document is now scoped to activity + agent (not the
+  // launch registration) so it survives across launches - which is what
+  // makes resume work. That means a new launch no longer starts empty on
+  // its own, so an explicit reset has to actively delete the document.
+  if (isXapiLaunch()) deleteState(STATE_ID);
 }
 
 /**
