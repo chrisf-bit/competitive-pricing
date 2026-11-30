@@ -112,6 +112,33 @@ async function run() {
     !bufAfter.some((s) => verbOf(s) === 'passed'),
   );
 
+  // ── 5: clearance progress persists (resume lands on the activity left) ──
+  const mid = createInitialState();
+  mid.screen = 'l0-email-audit'; // partway through clearance (Call Audit)
+  mid.level0Progress.knowledgeCheckResults = [
+    { itemId: 'A1', correct: true, attempts: 1 },
+    { itemId: 'A2', correct: false, attempts: 1 },
+  ];
+  savePersistedState(mid); // not cleared -> clearance resume point is stored
+  await tick();
+  const midResume = await loadResumeState();
+  const rebuilt = createInitialState({
+    learnerProfile: midResume!.learnerProfile,
+    level0Cleared: midResume!.level0Cleared,
+    level0ClearedForRegime: midResume!.level0ClearedForRegime,
+    roundStars: midResume!.roundStars,
+    resumeScreen: midResume!.level0ResumeScreen,
+    knowledgeCheckResults: midResume!.level0KnowledgeCheckResults,
+  });
+  ok(
+    'mid-clearance resume lands back on the activity left, not the start',
+    rebuilt.screen === 'l0-email-audit',
+  );
+  ok(
+    'completed knowledge-check results are preserved on resume',
+    rebuilt.level0Progress.knowledgeCheckResults.length === 2,
+  );
+
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exit(1);
 }

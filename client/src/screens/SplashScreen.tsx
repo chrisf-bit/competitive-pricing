@@ -5,10 +5,19 @@ import splashImage from '../assets/splash-dark.webp';
 
 interface SplashScreenProps {
   onBegin: () => void;
+  /**
+   * Full reset: wipes clearance status, round stars and profile from BOTH
+   * localStorage and the LRS state document, then drops the learner at a
+   * fresh start. Confirm-guarded. Reachable here (the first screen after
+   * launch) so a fresh run can be started inside an LMS / SCORM Cloud
+   * without clearing browser storage or using a new learner identity.
+   */
+  onReset?: () => void;
 }
 
-export function SplashScreen({ onBegin }: SplashScreenProps) {
+export function SplashScreen({ onBegin, onReset }: SplashScreenProps) {
   const [showBegin, setShowBegin] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setShowBegin(true), 4000);
@@ -75,7 +84,7 @@ export function SplashScreen({ onBegin }: SplashScreenProps) {
           pointerEvents: 'none',
         }}
       >
-        V6
+        V7
       </div>
 
       {/* Centered content group: title + Begin/loader + Reset. In normal
@@ -225,6 +234,52 @@ export function SplashScreen({ onBegin }: SplashScreenProps) {
           )}
         </AnimatePresence>
       </div>
+
+      {/* Reset affordance - lets a tester/returning learner start a fresh
+          run from inside an LMS. Discreet by design; confirm-guarded so a
+          real learner can't wipe progress by accident. */}
+      {onReset && showBegin && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.3, duration: 0.5 }}
+          style={{ zIndex: 3, marginTop: 20, minHeight: 20 }}
+        >
+          {resetDone ? (
+            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+              Progress cleared - press Begin for a fresh start
+            </span>
+          ) : (
+            <button
+              onClick={() => {
+                let ok = true;
+                try {
+                  ok = window.confirm(
+                    'Reset all saved progress and start fresh? This clears clearance status and round stars for this learner.',
+                  );
+                } catch {
+                  ok = true;
+                }
+                if (ok) {
+                  onReset();
+                  setResetDone(true);
+                }
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'rgba(255,255,255,0.4)',
+                fontSize: 12,
+                letterSpacing: '0.04em',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+              }}
+            >
+              Reset progress
+            </button>
+          )}
+        </motion.div>
+      )}
 
       </div>
     </div>

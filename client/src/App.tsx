@@ -137,7 +137,7 @@ export default function App() {
   }, [state.screen, state.currentRound, state.roundStars, state.conversationInProgress]);
 
   if (showSplash) {
-    return <SplashScreen onBegin={() => setShowSplash(false)} />;
+    return <SplashScreen onBegin={() => setShowSplash(false)} onReset={game.onRestart} />;
   }
 
   // Level 0 screens (and briefing) run chrome-free - no Header, no GuidePanel.
