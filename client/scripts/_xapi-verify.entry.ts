@@ -1,0 +1,119 @@
+/*
+ * Local verification of the LMS fixes (no SCORM Cloud / Docebo needed).
+ * The banner in _xapi-verify.mjs shims window / localStorage / fetch and a
+ * fake in-memory LRS (globalThis.__lrs) with launch params on the URL. We
+ * then run the REAL xapi.ts + persistence.ts against it and assert:
+ *   1. the resume State doc is NOT keyed by registration (the progress-loss bug)
+ *   2. resume round-trips the saved roundStars
+ *   3. the completion statement targets the launched activity id
+ *   4. a statement lost to an LRS outage is buffered and replayed next launch
+ */
+import { savePersistedState, loadResumeState } from '../src/util/persistence';
+import {
+  xapiCompleted,
+  xapiClearancePassed,
+  xapiInitialized,
+  isXapiLaunch,
+} from '../src/util/xapi';
+import { createInitialState } from '../src/engine/gameEngine';
+
+const g = globalThis as unknown as {
+  __lrs: {
+    state: Map<string, string>;
+    statements: Array<Record<string, unknown>>;
+    calls: Array<{ url: string; method: string }>;
+    failPost: boolean;
+  };
+  localStorage: { getItem(k: string): string | null; removeItem(k: string): void };
+};
+
+const ACT = 'https://docebo.test/course/123';
+const BUFFER_KEY = 'rateRight:xapi:buffer';
+const tick = () => new Promise((r) => setTimeout(r, 25));
+
+let pass = 0;
+let fail = 0;
+function ok(name: string, cond: boolean) {
+  if (cond) {
+    pass++;
+    console.log('  ✓', name);
+  } else {
+    fail++;
+    console.log('  ✗ FAIL:', name);
+  }
+}
+
+function verbOf(s: Record<string, unknown>): string | undefined {
+  const v = s.verb as { display?: Record<string, string> } | undefined;
+  return v?.display?.['en-US'];
+}
+
+async function run() {
+  console.log('isXapiLaunch =', isXapiLaunch());
+
+  // ── 1 + 2: resume State key excludes registration, and round-trips ──
+  const st = createInitialState();
+  st.roundStars = { 1: 3, 2: 2, 3: 1 };
+  g.__lrs.calls.length = 0;
+  savePersistedState(st);
+  await tick();
+  const putCall = g.__lrs.calls.find(
+    (c) => c.url.includes('/activities/state') && c.method === 'PUT',
+  );
+  ok('resume document is written to the LRS', !!putCall);
+  ok(
+    'resume key EXCLUDES registration (the progress-loss root cause)',
+    !!putCall && !putCall.url.includes('registration='),
+  );
+  ok(
+    'resume key is scoped to activity + agent (stable across launches)',
+    !!putCall && putCall.url.includes('activityId=') && putCall.url.includes('agent='),
+  );
+  const resumed = await loadResumeState();
+  ok(
+    'resume returns the saved roundStars on return',
+    !!resumed && JSON.stringify(resumed.roundStars) === JSON.stringify({ 1: 3, 2: 2, 3: 1 }),
+  );
+
+  // ── 3: completion targets the LAUNCHED activity id ──
+  g.__lrs.statements.length = 0;
+  xapiCompleted(100);
+  await tick();
+  const comp = g.__lrs.statements.find((s) => verbOf(s) === 'completed');
+  ok('completion statement is sent', !!comp);
+  ok(
+    'completion targets the launch activity_id (what Docebo completes on)',
+    !!comp && (comp.object as { id?: string }).id === ACT,
+  );
+
+  // ── 4: a statement lost to an LRS outage is not lost - replayed next launch ──
+  g.__lrs.statements.length = 0;
+  g.localStorage.removeItem(BUFFER_KEY);
+  g.__lrs.failPost = true; // LRS is "down"
+  xapiClearancePassed(85);
+  await tick();
+  const landedWhileDown = g.__lrs.statements.length;
+  const bufferedRaw = g.localStorage.getItem(BUFFER_KEY);
+  const bufferedCount = bufferedRaw ? (JSON.parse(bufferedRaw) as unknown[]).length : 0;
+  ok(
+    'during an outage the statement is buffered, not dropped',
+    landedWhileDown === 0 && bufferedCount >= 1,
+  );
+
+  g.__lrs.failPost = false; // LRS recovers
+  xapiInitialized(); // next launch -> flushBuffer()
+  await tick();
+  const replayed = g.__lrs.statements.find((s) => verbOf(s) === 'passed');
+  const bufAfterRaw = g.localStorage.getItem(BUFFER_KEY);
+  const bufAfter = bufAfterRaw ? (JSON.parse(bufAfterRaw) as Array<Record<string, unknown>>) : [];
+  ok('the buffered statement is replayed to the LRS on the next launch', !!replayed);
+  ok(
+    'the replayed statement is cleared from the buffer once confirmed',
+    !bufAfter.some((s) => verbOf(s) === 'passed'),
+  );
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  if (fail > 0) process.exit(1);
+}
+
+run();
