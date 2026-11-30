@@ -47,6 +47,8 @@ export function useGame() {
         tutorialShown: persisted.tutorialShown,
         partnerDetailTutorialShown: persisted.partnerDetailTutorialShown,
         disclaimerAcknowledged: persisted.disclaimerAcknowledged,
+        resumeScreen: persisted.level0ResumeScreen,
+        knowledgeCheckResults: persisted.level0KnowledgeCheckResults,
       });
     }
     // Fresh boot - seed playerName from the LMS name so the GM chat and
@@ -87,6 +89,8 @@ export function useGame() {
           tutorialShown: resumed.tutorialShown,
           partnerDetailTutorialShown: resumed.partnerDetailTutorialShown,
           disclaimerAcknowledged: resumed.disclaimerAcknowledged,
+          resumeScreen: resumed.level0ResumeScreen,
+          knowledgeCheckResults: resumed.level0KnowledgeCheckResults,
         }),
       );
     })();
@@ -100,12 +104,21 @@ export function useGame() {
   // every screen transition.
   const lastPersistedRef = useRef<string>('');
   useEffect(() => {
+    // While mid-clearance, also react to the clearance position + the
+    // number of completed knowledge checks so partial clearance progress
+    // is checkpointed. Outside clearance these contribute nothing, so
+    // ordinary screen transitions still don't trigger a write (keeps the
+    // LMS State PUTs infrequent).
+    const inClearance =
+      !state.level0Progress.cleared && state.screen.startsWith('l0-');
     const snapshot = JSON.stringify({
       profile: state.learnerProfile,
       cleared: state.level0Progress.cleared,
       clearedForRegime: state.level0Progress.clearedForRegime,
       stars: state.roundStars,
       disclaimerAcknowledged: state.disclaimerAcknowledged,
+      l0Screen: inClearance ? state.screen : null,
+      l0Checks: inClearance ? state.level0Progress.knowledgeCheckResults.length : 0,
     });
     if (snapshot !== lastPersistedRef.current) {
       lastPersistedRef.current = snapshot;
@@ -118,6 +131,27 @@ export function useGame() {
     state.roundStars,
     state,
   ]);
+
+  // Flush the durable slice when the page is being hidden / torn down, so
+  // a learner who closes the tab or navigates away mid-activity keeps the
+  // progress they had (the normal effect above only fires on state change,
+  // which can miss the final moments before an unload).
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  useEffect(() => {
+    const flush = () => savePersistedState(stateRef.current);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const goToScreen = useCallback((screen: GameState['screen']) => {
     setState((s) => ({ ...s, screen }));

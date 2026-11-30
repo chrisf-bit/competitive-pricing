@@ -191,7 +191,8 @@ export function EmailAuditScreen({
             background: 'rgba(0,0,0,0.18)',
             display: 'flex',
             flexDirection: 'column',
-            overflow: 'hidden',
+            minHeight: 0,
+            overflow: 'hidden auto',
           }}
         >
           <ReviewPanel
@@ -563,6 +564,7 @@ function ReviewPanel({
         flex: 1,
         display: 'flex',
         flexDirection: 'column',
+        minHeight: 0,
         overflow: 'hidden',
       }}
     >
@@ -571,6 +573,7 @@ function ReviewPanel({
         style={{
           padding: '24px 24px 16px',
           borderBottom: '1px solid rgba(255,255,255,0.08)',
+          flexShrink: 0,
         }}
       >
         <div
@@ -595,6 +598,8 @@ function ReviewPanel({
             borderRadius: 8,
             border: '1px solid rgba(254, 186, 2, 0.30)',
             fontStyle: 'italic',
+            maxHeight: 160,
+            overflowY: 'auto',
           }}
         >
           "{phrase.text}"
@@ -605,6 +610,7 @@ function ReviewPanel({
       <div
         style={{
           flex: 1,
+          minHeight: 0,
           padding: '20px 24px',
           overflowY: 'auto',
         }}

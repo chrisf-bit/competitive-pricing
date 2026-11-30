@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, Check, X } from 'lucide-react';
+import { ChevronRight, ChevronDown, Check, X } from 'lucide-react';
 import {
   gmCharacter,
   gmScript,
@@ -9,7 +9,7 @@ import {
   type GMOption,
 } from '../data/gameMasterScript';
 import type { KnowledgeCheckResult } from '../types';
-import { PhoneFrame } from '../components/DeviceFrame';
+import { TabletFrame } from '../components/DeviceFrame';
 import gmChatBackdrop from '../assets/gm-chat-backdrop.webp';
 
 interface GameMasterChatScreenProps {
@@ -48,6 +48,17 @@ interface ScriptCursor {
 const TYPING_DELAY_MS = 750;
 const MESSAGE_PAUSE_MS = 350;
 
+/**
+ * How long to leave a message on screen before Alex's next line starts
+ * typing. Scaled to the length of the text so a longer message gets more
+ * read-time and the chat never races ahead of the learner. Capped so
+ * short messages don't drag.
+ */
+function readingPause(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.min(5000, 1200 + words * 260);
+}
+
 export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: GameMasterChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [cursor, setCursor] = useState<ScriptCursor>({ beatIndex: 0, phase: 'awaiting' });
@@ -55,6 +66,11 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
   const [results, setResults] = useState<KnowledgeCheckResult[]>([]);
   const [done, setDone] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Whether the learner is currently at (or near) the bottom of the
+  // thread. While pinned, new messages auto-scroll into view; once they
+  // scroll up to re-read, we stop yanking them back down.
+  const pinnedRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
 
   // On retry, build a short focused script: a brief intro from Alex
   // followed by just the question beats the learner got wrong. The
@@ -84,10 +100,31 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
     return [...intro, ...questionBeats];
   }, [retryItemIds]);
 
-  // Auto-scroll on every change
+  // Auto-scroll on every change - but ONLY while the learner is pinned to
+  // the bottom. If they've scrolled up to read earlier messages, leave
+  // the view where it is and surface a "jump to latest" affordance.
   useEffect(() => {
+    if (!pinnedRef.current) {
+      if (messages.length > 0) setShowJump(true);
+      return;
+    }
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, isTyping, cursor]);
+
+  function handleThreadScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const pinned = distanceFromBottom < 140;
+    pinnedRef.current = pinned;
+    if (pinned) setShowJump(false);
+  }
+
+  function jumpToLatest() {
+    pinnedRef.current = true;
+    setShowJump(false);
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }
 
   // Drive the script forward whenever cursor changes.
   useEffect(() => {
@@ -102,6 +139,7 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
 
     const run = async () => {
       if (beat.type === 'message') {
+        const text = interpolate(beat.text, { name: playerName });
         await wait(MESSAGE_PAUSE_MS);
         if (canceled) return;
         setIsTyping(true);
@@ -111,10 +149,11 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
         appendMessage({
           id: `m-${cursor.beatIndex}`,
           from: 'gm',
-          text: interpolate(beat.text, { name: playerName }),
+          text,
         });
-        // Auto-advance to the next beat.
-        await wait(MESSAGE_PAUSE_MS);
+        // Auto-advance to the next beat, leaving read-time proportional
+        // to the length of the message just shown.
+        await wait(readingPause(text));
         if (canceled) return;
         setCursor((c) => ({ beatIndex: c.beatIndex + 1, phase: 'awaiting' }));
       } else {
@@ -172,15 +211,16 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
     setIsTyping(true);
     await wait(TYPING_DELAY_MS);
     setIsTyping(false);
+    const followUpText = option.isCorrect ? question.followUp.correct : question.followUp.incorrect;
     appendMessage({
       id: `q-${cursor.beatIndex}-followup`,
       from: 'gm',
-      text: option.isCorrect ? question.followUp.correct : question.followUp.incorrect,
+      text: followUpText,
       flavor: option.isCorrect ? 'correct' : 'incorrect',
     });
 
-    // Auto-advance to next beat
-    await wait(MESSAGE_PAUSE_MS + 200);
+    // Auto-advance to next beat, leaving time to read the feedback.
+    await wait(readingPause(followUpText));
     setCursor((c) => ({ beatIndex: c.beatIndex + 1, phase: 'awaiting' }));
   }
 
@@ -198,7 +238,7 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
   const correctCount = results.filter((r) => r.correct).length;
 
   return (
-    <PhoneFrame backdropImage={gmChatBackdrop}>
+    <TabletFrame backdropImage={gmChatBackdrop}>
     <div
       style={{
         height: '100%',
@@ -243,22 +283,28 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
       </div>
 
       {/* Messages thread */}
-      <div
-        ref={scrollRef}
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '24px 0 8px',
-        }}
-      >
-        <div style={{ maxWidth: 760, margin: '0 auto', padding: '0 24px' }}>
-          <AnimatePresence initial={false}>
-            {messages.map((m) => (
-              <MessageBubble key={m.id} msg={m} />
-            ))}
-            {isTyping && <TypingIndicator key="typing" />}
-          </AnimatePresence>
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex' }}>
+        <div
+          ref={scrollRef}
+          onScroll={handleThreadScroll}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '24px 0 8px',
+          }}
+        >
+          <div style={{ maxWidth: 760, margin: '0 auto', padding: '0 24px' }}>
+            <AnimatePresence initial={false}>
+              {messages.map((m) => (
+                <MessageBubble key={m.id} msg={m} />
+              ))}
+              {isTyping && <TypingIndicator key="typing" />}
+            </AnimatePresence>
+          </div>
         </div>
+        <AnimatePresence>
+          {showJump && <JumpToLatest key="jump" onClick={jumpToLatest} />}
+        </AnimatePresence>
       </div>
 
       {/* Reply slot */}
@@ -287,7 +333,7 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: G
         </div>
       </div>
     </div>
-    </PhoneFrame>
+    </TabletFrame>
   );
 }
 
@@ -383,6 +429,40 @@ function TypingIndicator() {
         ))}
       </div>
     </motion.div>
+  );
+}
+
+function JumpToLatest({ onClick }: { onClick: () => void }) {
+  return (
+    <motion.button
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      onClick={onClick}
+      style={{
+        position: 'absolute',
+        bottom: 12,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '7px 14px',
+        background: 'var(--brand-yellow)',
+        color: 'var(--brand-navy)',
+        border: 'none',
+        borderRadius: 999,
+        fontSize: 13,
+        fontWeight: 700,
+        cursor: 'pointer',
+        boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+        zIndex: 5,
+      }}
+    >
+      Jump to latest
+      <ChevronDown size={15} strokeWidth={2.5} />
+    </motion.button>
   );
 }
 

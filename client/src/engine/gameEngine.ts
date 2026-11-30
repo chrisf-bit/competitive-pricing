@@ -113,6 +113,15 @@ export function createInitialState(overrides?: {
   tutorialShown?: boolean;
   partnerDetailTutorialShown?: boolean;
   disclaimerAcknowledged?: boolean;
+  /**
+   * Clearance screen to resume on, for a learner who left partway through
+   * clearance (not yet cleared). When set and still uncleared, the
+   * returning learner lands back at that activity instead of restarting
+   * clearance from the briefing. Ignored once cleared.
+   */
+  resumeScreen?: GameState['screen'] | null;
+  /** Knowledge-check results carried forward from a partial clearance run. */
+  knowledgeCheckResults?: GameState['level0Progress']['knowledgeCheckResults'];
 }): GameState {
   // Resume at the learner's genuine current round, not always 1. A
   // returning learner has their roundStars restored by persistence but
@@ -120,6 +129,12 @@ export function createInitialState(overrides?: {
   // pointer here keeps the resumed run a real main run (see
   // firstUnclearedRound + onEnterRound).
   const startRound = firstUnclearedRound(overrides?.roundStars ?? {}) ?? 1;
+  // Resume mid-clearance only while still uncleared. A cleared learner
+  // follows the normal cleared flow (briefing -> round select), never a
+  // stored clearance screen.
+  const cleared = overrides?.level0Cleared ?? false;
+  const startScreen: GameState['screen'] =
+    !cleared && overrides?.resumeScreen ? overrides.resumeScreen : 'briefing';
   const partners = initialPartners.map((p) => {
     // Apply the current round's baseline so the partner data the learner
     // sees on first portfolio render matches the scripted narrative arc.
@@ -133,7 +148,7 @@ export function createInitialState(overrides?: {
   });
 
   return {
-    screen: 'briefing',
+    screen: startScreen,
     currentLevel: 0,
     learnerProfile: overrides?.learnerProfile ?? {
       market: null,
@@ -145,11 +160,11 @@ export function createInitialState(overrides?: {
       xp: 0,
     },
     level0Progress: {
-      knowledgeCheckResults: [],
+      knowledgeCheckResults: cleared ? [] : overrides?.knowledgeCheckResults ?? [],
       signalVsProofCompleted: false,
       emailAuditCompleted: false,
       inboxTriageCompleted: false,
-      cleared: overrides?.level0Cleared ?? false,
+      cleared,
       clearedForRegime: overrides?.level0ClearedForRegime ?? null,
     },
     currentDiagnosis: null,

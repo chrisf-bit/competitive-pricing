@@ -1,4 +1,4 @@
-import type { GameState, ParityRegime } from '../types';
+import type { GameState, ParityRegime, KnowledgeCheckResult } from '../types';
 import { isXapiLaunch, getState, putState, launchActorName } from './xapi';
 
 /**
@@ -44,6 +44,21 @@ export interface PersistedState {
   partnerDetailTutorialShown?: boolean;
   /** Whether the one-time sim disclaimer has been acknowledged. */
   disclaimerAcknowledged?: boolean;
+  /**
+   * Mid-clearance resume. While the learner is partway through clearance
+   * (not yet cleared), the activity screen they're on is stored here so a
+   * return visit drops them back at that activity rather than restarting
+   * clearance from the first screen. Null once cleared or outside
+   * clearance. Older payloads lack it -> treated as null (resume behaves
+   * as before: back to the start of clearance).
+   */
+  level0ResumeScreen?: GameState['screen'] | null;
+  /**
+   * Knowledge-check results accumulated so far this clearance run, so a
+   * returner keeps the activities they've already completed (only the
+   * in-progress activity re-runs). Empty once cleared.
+   */
+  level0KnowledgeCheckResults?: KnowledgeCheckResult[];
 }
 
 function normalize(parsed: unknown): PersistedState | null {
@@ -62,6 +77,8 @@ function normalize(parsed: unknown): PersistedState | null {
     tutorialShown: p.tutorialShown ?? false,
     partnerDetailTutorialShown: p.partnerDetailTutorialShown ?? false,
     disclaimerAcknowledged: p.disclaimerAcknowledged ?? false,
+    level0ResumeScreen: p.level0ResumeScreen ?? null,
+    level0KnowledgeCheckResults: p.level0KnowledgeCheckResults ?? [],
   };
 }
 
@@ -103,6 +120,18 @@ export async function loadResumeState(): Promise<PersistedState | null> {
 
 export function savePersistedState(state: GameState): void {
   if (typeof window === 'undefined') return;
+  // Only checkpoint a clearance resume point while the learner is actually
+  // mid-clearance (not yet cleared, and currently on a clearance screen).
+  // During a retry (level0ReturnTo / level0RetryItemIds set) the learner
+  // belongs back at the summary, so resume there rather than at the
+  // individual activity.
+  const inClearance =
+    !state.level0Progress.cleared && state.screen.startsWith('l0-');
+  const level0ResumeScreen: GameState['screen'] | null = inClearance
+    ? state.level0ReturnTo || state.level0RetryItemIds
+      ? 'l0-clearance-summary'
+      : state.screen
+    : null;
   const payload: PersistedState = {
     learnerProfile: state.learnerProfile,
     level0Cleared: state.level0Progress.cleared,
@@ -112,6 +141,10 @@ export function savePersistedState(state: GameState): void {
     tutorialShown: state.tutorialShown,
     partnerDetailTutorialShown: state.partnerDetailTutorialShown,
     disclaimerAcknowledged: state.disclaimerAcknowledged,
+    level0ResumeScreen,
+    level0KnowledgeCheckResults: state.level0Progress.cleared
+      ? []
+      : state.level0Progress.knowledgeCheckResults,
   };
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));

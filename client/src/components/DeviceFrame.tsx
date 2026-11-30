@@ -170,6 +170,92 @@ export function PhoneFrame({
   );
 }
 
+// ───────────────────────── TabletFrame ─────────────────────────
+
+/**
+ * A larger, landscape tablet body (iPad-style). Used where a phone
+ * column is too cramped - e.g. the Day one chat, where learners need to
+ * see several messages at once and keep up with the conversation. Thin
+ * uniform bezel, a single front-camera dot, generously rounded corners.
+ */
+export function TabletFrame({
+  children,
+  backdrop,
+  backdropImage,
+}: {
+  children: ReactNode;
+  /** Optional CSS-background override for the area around the tablet. */
+  backdrop?: string;
+  /** Optional image URL rendered as a fading <img> beneath the tablet. */
+  backdropImage?: string;
+}) {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        background: backdropImage ? 'var(--brand-navy-dark)' : (backdrop ?? FRAME_BACKDROP),
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px',
+      }}
+    >
+      {backdropImage && <ImageBackdrop src={backdropImage} />}
+      <div
+        style={{
+          // Tablet body (dark bezel)
+          position: 'relative',
+          zIndex: 1,
+          width: 'min(980px, 100%)',
+          aspectRatio: '4 / 3',
+          maxHeight: '100%',
+          background: '#0a0e1a',
+          borderRadius: 30,
+          padding: 14,
+          boxShadow:
+            '0 30px 70px rgba(0,0,0,0.55), 0 0 0 1.5px rgba(255,255,255,0.06), inset 0 0 0 2px rgba(255,255,255,0.04)',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        {/* Front camera dot (centered on the top bezel) */}
+        <div
+          style={{
+            position: 'absolute',
+            top: 6,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 7,
+            height: 7,
+            borderRadius: '50%',
+            background: 'rgba(255,255,255,0.22)',
+            boxShadow: 'inset 0 0 2px rgba(0,0,0,0.5)',
+            zIndex: 2,
+          }}
+        />
+        {/* Inner screen */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            background: 'var(--brand-navy-dark)',
+            borderRadius: 18,
+            overflow: 'hidden',
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ───────────────────────── LaptopFrame ─────────────────────────
 
 export function LaptopFrame({
