@@ -84,7 +84,7 @@ export function SplashScreen({ onBegin, onReset }: SplashScreenProps) {
           pointerEvents: 'none',
         }}
       >
-        V7
+        V8
       </div>
 
       {/* Centered content group: title + Begin/loader + Reset. In normal

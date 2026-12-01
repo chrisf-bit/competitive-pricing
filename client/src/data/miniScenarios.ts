@@ -252,7 +252,7 @@ const coastalViewWide: MiniScenario = {
       options: [
         {
           id: 'A',
-          text: 'Check whether mobile rates are missing or whether device-specific restrictions are misaligned, and use the RPD data to show the partner exactly where the gap sits versus the Key OTA on mobile and ask the partner for the same rates and conditions on Booking.com.',
+          text: 'Check whether mobile rates are missing or whether device-specific restrictions are misaligned, and use the RPD data to prepare the conversation so you can show the partner, using average numbers rather than exact figures, where their mobile pricing is less competitive versus the Key OTA, then ask for the same rates and conditions on Booking.com.',
         },
         {
           id: 'B',
@@ -363,7 +363,7 @@ const coastalViewNarrow: MiniScenario = {
       options: [
         {
           id: 'A',
-          text: 'Check whether mobile rates are missing or whether device-specific restrictions are misaligned, and use the RPD data to show the partner where the gap sits versus their own website on mobile.',
+          text: 'Check whether mobile rates are missing or whether device-specific restrictions are misaligned, and use the RPD data to prepare the conversation so you can show the partner, using average numbers rather than exact figures, where their mobile pricing is less competitive versus their own website.',
         },
         {
           id: 'B',
