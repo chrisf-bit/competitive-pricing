@@ -31,6 +31,23 @@ function log(msg) {
   process.stdout.write(`[build:xapi] ${msg}\n`);
 }
 
+// HARD GATE: verify the LMS persistence + completion contract against a
+// fake LRS BEFORE building/zipping. If any guarantee is broken (resume
+// keyed wrong, completion not durable, reset not clearing, etc.) this
+// throws and NO package is produced. This is the backstop that stops an
+// LMS-integration regression ever reaching a handover zip again.
+log('Verifying xAPI persistence + completion contract...');
+try {
+  execSync('node scripts/_xapi-verify.mjs', { cwd: clientDir, stdio: 'inherit' });
+} catch {
+  process.stderr.write(
+    '[build:xapi] ABORT: xAPI verification FAILED - no package produced. ' +
+      'The persistence/completion guarantees are broken; fix the failing ' +
+      'checks above before building a handover package.\n',
+  );
+  process.exit(1);
+}
+
 log('Running vite build...');
 execSync('npm run build', { cwd: clientDir, stdio: 'inherit' });
 

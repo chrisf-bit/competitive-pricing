@@ -8,7 +8,7 @@
  *   3. the completion statement targets the launched activity id
  *   4. a statement lost to an LRS outage is buffered and replayed next launch
  */
-import { savePersistedState, loadResumeState } from '../src/util/persistence';
+import { savePersistedState, loadResumeState, clearPersistedState } from '../src/util/persistence';
 import {
   xapiCompleted,
   xapiClearancePassed,
@@ -138,6 +138,19 @@ async function run() {
     'completed knowledge-check results are preserved on resume',
     rebuilt.level0Progress.knowledgeCheckResults.length === 2,
   );
+
+  // ── 6: an explicit reset clears the LRS state doc (not just localStorage) ──
+  // The resume doc is no longer self-clearing on relaunch, so reset MUST
+  // actively delete it - otherwise the Splash "Reset progress" button and
+  // the tester fresh-start path would silently do nothing in an LMS.
+  const toClear = createInitialState();
+  toClear.roundStars = { 1: 3 };
+  savePersistedState(toClear);
+  await tick();
+  clearPersistedState();
+  await tick();
+  const afterReset = await loadResumeState();
+  ok('reset clears the LRS resume document (fresh start really is fresh)', afterReset === null);
 
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exit(1);
