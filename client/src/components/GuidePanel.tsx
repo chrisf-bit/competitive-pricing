@@ -50,6 +50,9 @@ interface GuideStep {
    * still being finalised, in which case the button is a no-op.
    */
   cta?: { label: string; href?: string };
+  /** Optional small print rendered beneath the step / its CTA (e.g. the
+   *  note that completion can take a few minutes to register in the LMS). */
+  note?: string;
 }
 
 interface GuideTip {
@@ -312,6 +315,18 @@ export function GuidePanel({
                     <Unlock size={14} />
                     {step.cta.label}
                   </a>
+                )}
+                {step.note && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      fontSize: 11.5,
+                      lineHeight: 1.45,
+                      color: 'rgba(255,255,255,0.6)',
+                    }}
+                  >
+                    {step.note}
+                  </div>
                 )}
               </div>
             ))}
@@ -607,6 +622,7 @@ function getGuideContent(
               label: 'Commercial Guide',
               href: 'https://booking.docebosaas.com/learn/courses/29165/rate-right-competitive-pricing-simulation-game/lessons/62276/rate-right-commercial-guide',
             },
+            note: 'Just finished? It can take a few minutes for your completion to register and unlock the Commercial Guide.',
           },
         ],
         tips: [
