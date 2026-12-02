@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Check } from 'lucide-react';
 import './index.css';
 import { useGame } from './hooks/useGame';
 import { TOTAL_ROUNDS, isAlreadyEngaged } from './engine/gameEngine';
@@ -43,6 +45,8 @@ export default function App() {
   const { state } = game;
   const [showTutorial, setShowTutorial] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
+  const [showSavedToast, setShowSavedToast] = useState(false);
+  const prevClearanceChecksRef = useRef(0);
 
   // Auto-fire the Portfolio tutorial the first time the learner
   // actually lands on the Portfolio screen. Previously fired inline
@@ -136,8 +140,42 @@ export default function App() {
     }
   }, [state.screen, state.currentRound, state.roundStars, state.conversationInProgress]);
 
+  // Flash a brief "Progress saved" confirmation whenever a clearance
+  // activity completes (its knowledge-check results get recorded). Teaches
+  // "completing an activity saves your progress" without a standing warning.
+  useEffect(() => {
+    const inClearance =
+      !state.level0Progress.cleared && state.screen.startsWith('l0-');
+    const checks = state.level0Progress.knowledgeCheckResults.length;
+    const grew = inClearance && checks > prevClearanceChecksRef.current;
+    prevClearanceChecksRef.current = checks;
+    if (!grew) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setShowSavedToast(true);
+    const t = setTimeout(() => setShowSavedToast(false), 2500);
+    return () => clearTimeout(t);
+  }, [
+    state.screen,
+    state.level0Progress.knowledgeCheckResults.length,
+    state.level0Progress.cleared,
+  ]);
+
   if (showSplash) {
-    return <SplashScreen onBegin={() => setShowSplash(false)} onReset={game.onRestart} />;
+    // "Resume" instead of "Begin" when the learner is returning with saved
+    // progress: cleared clearance, any round stars, or part-way through a
+    // clearance activity (the resumed screen is an l0- screen).
+    const hasSavedProgress =
+      state.level0Progress.cleared ||
+      Object.keys(state.roundStars).length > 0 ||
+      state.level0Progress.knowledgeCheckResults.length > 0 ||
+      state.screen.startsWith('l0-');
+    return (
+      <SplashScreen
+        onBegin={() => setShowSplash(false)}
+        onReset={game.onRestart}
+        hasProgress={hasSavedProgress}
+      />
+    );
   }
 
   // Level 0 screens (and briefing) run chrome-free - no Header, no GuidePanel.
@@ -544,6 +582,39 @@ export default function App() {
           playerName: state.learnerProfile.playerName ?? null,
         }}
       />
+
+      {/* Transient "Progress saved" confirmation on clearance activity completion. */}
+      <AnimatePresence>
+        {showSavedToast && (
+          <motion.div
+            key="progress-saved"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            style={{
+              position: 'fixed',
+              top: 16,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              background: 'var(--success)',
+              color: 'var(--white)',
+              padding: '8px 16px',
+              borderRadius: 999,
+              fontSize: 13,
+              fontWeight: 700,
+              boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
+            }}
+          >
+            <Check size={14} strokeWidth={3} />
+            Progress saved
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

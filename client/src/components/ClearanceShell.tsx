@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Check } from 'lucide-react';
+import { Check, Save } from 'lucide-react';
 import type { GameScreen } from '../types';
 import {
   clearanceActivities,
@@ -40,6 +40,7 @@ export function ClearanceShell({ currentScreen, children }: ClearanceShellProps)
       }}
     >
       <ClearanceProgressStrip currentScreen={currentScreen} />
+      <ClearanceSaveHint />
       {activity && <ClearanceIntro activity={activity} />}
       <div
         style={{
@@ -122,6 +123,39 @@ function ClearanceIntro({
         {activity.subtitle}
       </p>
     </motion.div>
+  );
+}
+
+/**
+ * Subtle, persistent save reminder shown on every clearance activity.
+ * Progress is written when each activity completes, and the position +
+ * completed activities survive a return - but the activity you're
+ * currently in isn't saved until you finish it, so a learner who closes
+ * mid-activity repeats that one. This line sets that expectation at the
+ * moment it matters (which can be any activity), without a per-screen banner.
+ */
+function ClearanceSaveHint() {
+  return (
+    <div
+      style={{
+        flexShrink: 0,
+        padding: '6px 28px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        background: 'rgba(0,0,0,0.12)',
+        borderBottom: '1px solid rgba(255,255,255,0.05)',
+        fontSize: 11,
+        color: 'rgba(255,255,255,0.45)',
+        textAlign: 'center',
+      }}
+    >
+      <Save size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
+      <span>
+        Finish the activity you're on before leaving - progress saves as you complete each one.
+      </span>
+    </div>
   );
 }
 

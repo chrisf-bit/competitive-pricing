@@ -5,6 +5,9 @@ import splashImage from '../assets/splash-dark.webp';
 
 interface SplashScreenProps {
   onBegin: () => void;
+  /** When the learner has saved progress, the primary button reads
+   *  "Resume" instead of "Begin" so a return visit is unambiguous. */
+  hasProgress?: boolean;
   /**
    * Full reset: wipes clearance status, round stars and profile from BOTH
    * localStorage and the LRS state document, then drops the learner at a
@@ -15,7 +18,7 @@ interface SplashScreenProps {
   onReset?: () => void;
 }
 
-export function SplashScreen({ onBegin, onReset }: SplashScreenProps) {
+export function SplashScreen({ onBegin, onReset, hasProgress }: SplashScreenProps) {
   const [showBegin, setShowBegin] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
@@ -84,7 +87,7 @@ export function SplashScreen({ onBegin, onReset }: SplashScreenProps) {
           pointerEvents: 'none',
         }}
       >
-        V8
+        V9
       </div>
 
       {/* Centered content group: title + Begin/loader + Reset. In normal
@@ -218,7 +221,7 @@ export function SplashScreen({ onBegin, onReset }: SplashScreenProps) {
                 e.currentTarget.style.background = 'var(--brand-yellow)';
               }}
             >
-              Begin
+              {hasProgress ? 'Resume' : 'Begin'}
               <ChevronRight size={18} />
             </motion.button>
           ) : (
