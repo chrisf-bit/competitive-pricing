@@ -106,16 +106,30 @@ export function useGame() {
           // the authoritative LRS document - and never yanks a learner who has
           // already started playing (e.g. on a pathologically slow LRS).
           if (startedRef.current) return s;
+          // Merge progress across BOTH channels (the localStorage seed in `s`
+          // and the LRS `resumed`) instead of letting the LRS replace it.
+          // Stars only ever go up, so take the max per round and OR the cleared
+          // flag. This heals the "finished 20 rounds but relaunch shows fewer"
+          // case where one channel lagged or an out-of-order write regressed -
+          // whichever source has the round keeps it.
+          const mergedStars: GameState['roundStars'] = { ...resumed.roundStars };
+          for (const [r, st] of Object.entries(s.roundStars)) {
+            const rn = Number(r);
+            if ((st ?? 0) > (mergedStars[rn] ?? 0)) mergedStars[rn] = st;
+          }
           return createInitialState({
             learnerProfile: lmsName
               ? { ...resumed.learnerProfile, playerName: lmsName }
               : resumed.learnerProfile,
-            level0Cleared: resumed.level0Cleared,
-            level0ClearedForRegime: resumed.level0ClearedForRegime,
-            roundStars: resumed.roundStars,
-            tutorialShown: resumed.tutorialShown,
-            partnerDetailTutorialShown: resumed.partnerDetailTutorialShown,
-            disclaimerAcknowledged: resumed.disclaimerAcknowledged,
+            level0Cleared: s.level0Progress.cleared || resumed.level0Cleared,
+            level0ClearedForRegime:
+              resumed.level0ClearedForRegime ?? s.level0Progress.clearedForRegime,
+            roundStars: mergedStars,
+            tutorialShown: resumed.tutorialShown || s.tutorialShown,
+            partnerDetailTutorialShown:
+              resumed.partnerDetailTutorialShown || s.partnerDetailTutorialShown,
+            disclaimerAcknowledged:
+              resumed.disclaimerAcknowledged || s.disclaimerAcknowledged,
             resumeScreen: resumed.level0ResumeScreen,
             knowledgeCheckResults: resumed.level0KnowledgeCheckResults,
           });

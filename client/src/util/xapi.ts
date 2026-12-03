@@ -502,22 +502,25 @@ export async function getState<T>(stateId: string): Promise<T | null> {
   }
 }
 
-/** PUT the resume document (fire-and-forget). */
+/**
+ * PUT the resume document. SERIALIZED: each write waits for the previous to
+ * settle, so a slower earlier PUT can't land after a later one and regress
+ * the resume document (progress appearing to go backwards on relaunch - e.g.
+ * a learner who finished 20 rounds relaunching to a lower count). Keeps
+ * keepalive so an in-flight write still completes during an unload.
+ */
+let statePutChain: Promise<void> = Promise.resolve();
 export function putState(stateId: string, data: unknown): void {
   const url = stateUrl(stateId);
   if (!url) return;
-  try {
-    void fetch(url, {
-      method: 'PUT',
-      headers: headers(),
-      body: JSON.stringify(data),
-      keepalive: true,
-    }).catch(() => {
-      /* fire-and-forget */
-    });
-  } catch {
-    /* ignore */
-  }
+  const body = JSON.stringify(data);
+  statePutChain = statePutChain.then(async () => {
+    try {
+      await fetch(url, { method: 'PUT', headers: headers(), body, keepalive: true });
+    } catch {
+      /* ignore - the next PUT, or the next-launch max-merge, heals it */
+    }
+  });
 }
 
 /**
