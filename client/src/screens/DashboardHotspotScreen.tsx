@@ -300,7 +300,7 @@ export function DashboardHotspotScreen({ onComplete, retryItemIds }: DashboardHo
                   e.currentTarget.style.background = 'var(--brand-yellow)';
                 }}
               >
-                Continue
+                Save and Continue
                 <ChevronRight size={17} />
               </button>
             </motion.div>

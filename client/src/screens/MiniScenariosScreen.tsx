@@ -201,7 +201,7 @@ export function MiniScenariosScreen({
             boxShadow: '0 4px 14px rgba(254,186,2,0.35)',
           }}
         >
-          Continue
+          Save and Continue
         </button>
       </div>
     );

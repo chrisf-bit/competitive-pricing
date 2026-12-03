@@ -132,7 +132,7 @@ export function IssueTreeRevealScreen({ onComplete }: IssueTreeRevealScreenProps
             if (allOpened) e.currentTarget.style.background = 'var(--brand-yellow)';
           }}
         >
-          Continue
+          Save and Continue
           <ChevronRight size={17} />
         </button>
       </div>

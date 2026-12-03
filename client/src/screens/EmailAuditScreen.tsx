@@ -245,7 +245,7 @@ export function EmailAuditScreen({
                 if (allReviewed) e.currentTarget.style.background = 'var(--brand-yellow)';
               }}
             >
-              Continue
+              Save and Continue
               <ChevronRight size={16} />
             </button>
           </div>

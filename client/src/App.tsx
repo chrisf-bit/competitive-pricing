@@ -46,7 +46,7 @@ export default function App() {
   const [showTutorial, setShowTutorial] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [showSavedToast, setShowSavedToast] = useState(false);
-  const prevClearanceChecksRef = useRef(0);
+  const prevL0ScreenRef = useRef<string | null>(null);
 
   // Auto-fire the Portfolio tutorial the first time the learner
   // actually lands on the Portfolio screen. Previously fired inline
@@ -144,25 +144,23 @@ export default function App() {
   // activity completes (its knowledge-check results get recorded). Teaches
   // "completing an activity saves your progress" without a standing warning.
   useEffect(() => {
-    const inClearance =
-      !state.level0Progress.cleared && state.screen.startsWith('l0-');
-    const checks = state.level0Progress.knowledgeCheckResults.length;
-    // Guard on !showSplash so a resumed mid-clearance launch (results already
-    // > 0 on first run) doesn't flash a false "Progress saved" behind the splash.
-    const grew =
-      !showSplash && inClearance && checks > prevClearanceChecksRef.current;
-    prevClearanceChecksRef.current = checks;
-    if (!grew) return;
+    const s = state.screen;
+    const isL0 = s.startsWith('l0-');
+    const prev = prevL0ScreenRef.current;
+    prevL0ScreenRef.current = isL0 ? s : null;
+    // Flash "Progress saved" when the learner ADVANCES from one clearance
+    // screen to the next (an activity just completed + saved) - once per
+    // advance. Keyed off the screen move, not the knowledge-check count,
+    // because Day one now records each answer (which would otherwise flash
+    // the toast on every question). Not on first entry, splash, or cleared.
+    if (showSplash || !isL0 || !prev || prev === s || state.level0Progress.cleared) {
+      return;
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setShowSavedToast(true);
     const t = setTimeout(() => setShowSavedToast(false), 2500);
     return () => clearTimeout(t);
-  }, [
-    showSplash,
-    state.screen,
-    state.level0Progress.knowledgeCheckResults.length,
-    state.level0Progress.cleared,
-  ]);
+  }, [showSplash, state.screen, state.level0Progress.cleared]);
 
   if (showSplash) {
     // "Resume" instead of "Begin" when the learner is returning with saved
@@ -307,8 +305,15 @@ export default function App() {
               <GameMasterChatScreen
                 playerName={state.learnerProfile.playerName}
                 retryItemIds={state.level0RetryItemIds}
-                onComplete={(results) =>
-                  game.finishLevel0Activity('l0-dashboard-hotspot', results)
+                // Prior Day one answers (gm item ids are A#/B#) - on resume
+                // these questions are skipped. Each new answer is recorded
+                // immediately via onAnswer, so onComplete just advances.
+                answeredResults={state.level0Progress.knowledgeCheckResults.filter((r) =>
+                  /^[AB]\d+$/.test(r.itemId),
+                )}
+                onAnswer={(result) => game.recordKnowledgeCheckResults([result])}
+                onComplete={() =>
+                  game.finishLevel0Activity('l0-dashboard-hotspot', [])
                 }
               />
             </ClearanceShell>
