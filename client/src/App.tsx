@@ -305,15 +305,8 @@ export default function App() {
               <GameMasterChatScreen
                 playerName={state.learnerProfile.playerName}
                 retryItemIds={state.level0RetryItemIds}
-                // Prior Day one answers (gm item ids are A#/B#) - on resume
-                // these questions are skipped. Each new answer is recorded
-                // immediately via onAnswer, so onComplete just advances.
-                answeredResults={state.level0Progress.knowledgeCheckResults.filter((r) =>
-                  /^[AB]\d+$/.test(r.itemId),
-                )}
-                onAnswer={(result) => game.recordKnowledgeCheckResults([result])}
-                onComplete={() =>
-                  game.finishLevel0Activity('l0-dashboard-hotspot', [])
+                onComplete={(results) =>
+                  game.finishLevel0Activity('l0-dashboard-hotspot', results)
                 }
               />
             </ClearanceShell>

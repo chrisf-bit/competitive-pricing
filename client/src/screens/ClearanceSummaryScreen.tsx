@@ -342,13 +342,19 @@ export function ClearanceSummaryScreen({
       <div
         style={{
           flexShrink: 0,
-          padding: '18px 28px 22px',
+          // Extra left padding so the helper text clears the fixed Feedback
+          // button pinned bottom-left (left:18, ~115px wide - fixed size, so
+          // this clearance holds on every viewport width, not just one).
+          // flexWrap lets the CTA drop below the text on narrow viewports
+          // instead of colliding/clipping.
+          padding: '18px 28px 22px 150px',
           borderTop: '1px solid rgba(255,255,255,0.08)',
           background: 'rgba(0,0,0,0.22)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 18,
+          flexWrap: 'wrap',
+          gap: 14,
         }}
       >
         <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', maxWidth: 480 }}>

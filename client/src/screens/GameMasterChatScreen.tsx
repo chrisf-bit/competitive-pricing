@@ -13,9 +13,7 @@ import { TabletFrame } from '../components/DeviceFrame';
 import gmChatBackdrop from '../assets/gm-chat-backdrop.webp';
 
 interface GameMasterChatScreenProps {
-  /** Advance to the next activity. Answers are recorded per-question via
-   *  onAnswer, so nothing needs to be passed back here. */
-  onComplete: () => void;
+  onComplete: (results: KnowledgeCheckResult[]) => void;
   /** Player's first name. Used to personalise Alex's intro line. */
   playerName: string;
   /**
@@ -25,18 +23,6 @@ interface GameMasterChatScreenProps {
    * wrong, not the whole five-question chat.
    */
   retryItemIds?: string[] | null;
-  /**
-   * Record a single answer the moment it's picked (not just at the end),
-   * so a learner who leaves Day one mid-chat keeps the questions they
-   * answered. Day one is the longest clearance activity, so this matters.
-   */
-  onAnswer?: (result: KnowledgeCheckResult) => void;
-  /**
-   * Knowledge-check results already recorded for Day one in a prior
-   * session. On resume their questions are skipped and only the remaining
-   * ones asked.
-   */
-  answeredResults?: KnowledgeCheckResult[];
 }
 
 /** Replace simple {{name}} tokens in script text. */
@@ -73,15 +59,11 @@ function readingPause(text: string): number {
   return Math.min(5000, 1200 + words * 260);
 }
 
-export function GameMasterChatScreen({ onComplete, playerName, retryItemIds, onAnswer, answeredResults }: GameMasterChatScreenProps) {
+export function GameMasterChatScreen({ onComplete, playerName, retryItemIds }: GameMasterChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [cursor, setCursor] = useState<ScriptCursor>({ beatIndex: 0, phase: 'awaiting' });
   const [isTyping, setIsTyping] = useState(false);
-  // Seed the display results with answers already recorded in a prior
-  // session (resume) - unless this is a retry, which re-asks only failures.
-  const [results, setResults] = useState<KnowledgeCheckResult[]>(
-    () => (retryItemIds && retryItemIds.length > 0 ? [] : answeredResults ?? []),
-  );
+  const [results, setResults] = useState<KnowledgeCheckResult[]>([]);
   const [done, setDone] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Whether the learner is currently at (or near) the bottom of the
@@ -95,50 +77,28 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds, onA
   // surrounding message beats from the full chat are skipped because
   // they reference questions that aren't being revisited.
   const script: GMBeat[] = useMemo(() => {
-    // Retry: only the failed questions, with a short intro.
-    if (retryItemIds && retryItemIds.length > 0) {
-      const failedIds = new Set(retryItemIds);
-      const questionBeats = gmScript.filter(
-        (beat): beat is Extract<GMBeat, { type: 'question' }> =>
-          beat.type === 'question' && failedIds.has(beat.question.itemId),
-      );
-      const intro: GMBeat[] =
-        questionBeats.length > 1
-          ? [
-              {
-                type: 'message',
-                text: `Right - let's take another run at a couple I want to make sure you've got. ${questionBeats.length} quick ones.`,
-              },
-            ]
-          : [
-              {
-                type: 'message',
-                text: "Right - one more I want to double-check. Quick one.",
-              },
-            ];
-      return [...intro, ...questionBeats];
-    }
-    // Resume: if some questions were already answered in a prior session,
-    // skip them and ask only the remaining ones (with a welcome-back), so
-    // leaving Day one mid-chat doesn't lose the answers already given.
-    const answered = new Set((answeredResults ?? []).map((r) => r.itemId));
-    if (answered.size > 0) {
-      const remaining = gmScript.filter(
-        (beat): beat is Extract<GMBeat, { type: 'question' }> =>
-          beat.type === 'question' && !answered.has(beat.question.itemId),
-      );
-      if (remaining.length > 0) {
-        const intro: GMBeat[] = [
-          {
-            type: 'message',
-            text: `Welcome back, {{name}} - let's pick up where we left off. ${remaining.length} to go.`,
-          },
-        ];
-        return [...intro, ...remaining];
-      }
-    }
-    return gmScript;
-  }, [retryItemIds, answeredResults]);
+    if (!retryItemIds || retryItemIds.length === 0) return gmScript;
+    const failedIds = new Set(retryItemIds);
+    const questionBeats = gmScript.filter(
+      (beat): beat is Extract<GMBeat, { type: 'question' }> =>
+        beat.type === 'question' && failedIds.has(beat.question.itemId),
+    );
+    const intro: GMBeat[] =
+      questionBeats.length > 1
+        ? [
+            {
+              type: 'message',
+              text: `Right - let's take another run at a couple I want to make sure you've got. ${questionBeats.length} quick ones.`,
+            },
+          ]
+        : [
+            {
+              type: 'message',
+              text: "Right - one more I want to double-check. Quick one.",
+            },
+          ];
+    return [...intro, ...questionBeats];
+  }, [retryItemIds]);
 
   // Auto-scroll on every change - but ONLY while the learner is pinned to
   // the bottom. If they've scrolled up to read earlier messages, leave
@@ -237,15 +197,11 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds, onA
       isCorrect: option.isCorrect,
     });
 
-    // Record result - both in the local display state and (via onAnswer)
-    // into persisted progress immediately, so leaving now keeps this answer.
-    const result: KnowledgeCheckResult = {
-      itemId: question.itemId,
-      correct: option.isCorrect,
-      attempts: 1,
-    };
-    setResults((prev) => [...prev, result]);
-    onAnswer?.(result);
+    // Record result
+    setResults((prev) => [
+      ...prev,
+      { itemId: question.itemId, correct: option.isCorrect, attempts: 1 },
+    ]);
 
     // Move to reacting phase visually (so options disappear)
     setCursor((c) => ({ ...c, phase: 'reacting' }));
@@ -371,7 +327,7 @@ export function GameMasterChatScreen({ onComplete, playerName, retryItemIds, onA
             <DoneFooter
               correctCount={correctCount}
               total={results.length}
-              onContinue={() => onComplete()}
+              onContinue={() => onComplete(results)}
             />
           )}
         </div>
