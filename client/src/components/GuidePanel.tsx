@@ -320,9 +320,11 @@ export function GuidePanel({
                   <div
                     style={{
                       marginTop: 8,
-                      fontSize: 11.5,
+                      // WCAG AA: >= 4.5:1 for this size. 0.82 white on the
+                      // dark navy panel is ~9:1.
+                      fontSize: 12.5,
                       lineHeight: 1.45,
-                      color: 'rgba(255,255,255,0.6)',
+                      color: 'rgba(255,255,255,0.82)',
                     }}
                   >
                     {step.note}

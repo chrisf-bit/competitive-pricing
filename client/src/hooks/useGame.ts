@@ -19,6 +19,7 @@ import {
   resetForPlayAgain,
   startPracticeRound,
   calculateScore,
+  firstUnclearedRound,
 } from '../engine/gameEngine';
 import {
   loadPersistedState,
@@ -68,35 +69,60 @@ export function useGame() {
   // Runs once on mount, before the learner has navigated past the splash, so
   // rebuilding the initial state from the resume document is safe.
   const hydratedRef = useRef(false);
+  // Tracks whether the learner has left the splash (clicked Begin). The LRS
+  // hydrate only applies while this is false (still on the splash) - which is
+  // safe regardless of what localStorage seeded, so a cross-device returner
+  // with stale local state still gets the authoritative LRS document, and a
+  // learner who has already started playing is never yanked back.
+  const startedRef = useRef(false);
+  // Gate durable persistence until the LRS hydrate below has settled, so the
+  // mount-time persist effect can't PUT empty/default state over the
+  // learner's real resume document before we've read it (a cross-device
+  // progress wipe). Outside an LMS there's nothing to hydrate, so persistence
+  // can start immediately.
+  const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     xapiInitialized();
-    if (!isXapiLaunch() || hydratedRef.current) return;
+    if (!isXapiLaunch()) {
+      // Intentional: no LRS to hydrate from, so unblock persistence at once.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHydrated(true);
+      return;
+    }
+    if (hydratedRef.current) return;
     hydratedRef.current = true;
-    let cancelled = false;
+    // No cancel-on-cleanup on purpose: StrictMode mounts the effect twice,
+    // and cancelling the only in-flight fetch left cross-device resume never
+    // applying in dev. hydratedRef already guards against a double-apply.
     void (async () => {
       const resumed = await loadResumeState();
-      if (cancelled || !resumed) return;
-      // Launch name wins over the resumed (possibly stale) playerName too.
-      const lmsName = getLmsStudentName();
-      setState(() =>
-        createInitialState({
-          learnerProfile: lmsName
-            ? { ...resumed.learnerProfile, playerName: lmsName }
-            : resumed.learnerProfile,
-          level0Cleared: resumed.level0Cleared,
-          level0ClearedForRegime: resumed.level0ClearedForRegime,
-          roundStars: resumed.roundStars,
-          tutorialShown: resumed.tutorialShown,
-          partnerDetailTutorialShown: resumed.partnerDetailTutorialShown,
-          disclaimerAcknowledged: resumed.disclaimerAcknowledged,
-          resumeScreen: resumed.level0ResumeScreen,
-          knowledgeCheckResults: resumed.level0KnowledgeCheckResults,
-        }),
-      );
+      if (resumed) {
+        // Launch name wins over the resumed (possibly stale) playerName.
+        const lmsName = getLmsStudentName();
+        setState((s) => {
+          // Apply the LRS resume only while the learner is still on the splash
+          // (hasn't clicked Begin). Safe regardless of what localStorage
+          // seeded - a cross-device returner with stale local state still gets
+          // the authoritative LRS document - and never yanks a learner who has
+          // already started playing (e.g. on a pathologically slow LRS).
+          if (startedRef.current) return s;
+          return createInitialState({
+            learnerProfile: lmsName
+              ? { ...resumed.learnerProfile, playerName: lmsName }
+              : resumed.learnerProfile,
+            level0Cleared: resumed.level0Cleared,
+            level0ClearedForRegime: resumed.level0ClearedForRegime,
+            roundStars: resumed.roundStars,
+            tutorialShown: resumed.tutorialShown,
+            partnerDetailTutorialShown: resumed.partnerDetailTutorialShown,
+            disclaimerAcknowledged: resumed.disclaimerAcknowledged,
+            resumeScreen: resumed.level0ResumeScreen,
+            knowledgeCheckResults: resumed.level0KnowledgeCheckResults,
+          });
+        });
+      }
+      setHydrated(true);
     })();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   // Persist the durable slice of state whenever any of its inputs change.
@@ -104,6 +130,10 @@ export function useGame() {
   // every screen transition.
   const lastPersistedRef = useRef<string>('');
   useEffect(() => {
+    // Don't write anything until the LRS hydrate has settled - otherwise the
+    // first mount-time run would PUT empty/default state over the learner's
+    // real resume document (cross-device wipe). See the hydrate effect above.
+    if (!hydrated) return;
     // While mid-clearance, also react to the clearance position + the
     // number of completed knowledge checks so partial clearance progress
     // is checkpointed. Outside clearance these contribute nothing, so
@@ -125,6 +155,7 @@ export function useGame() {
       savePersistedState(state);
     }
   }, [
+    hydrated,
     state.learnerProfile,
     state.level0Progress.cleared,
     state.level0Progress.clearedForRegime,
@@ -155,6 +186,12 @@ export function useGame() {
 
   const goToScreen = useCallback((screen: GameState['screen']) => {
     setState((s) => ({ ...s, screen }));
+  }, []);
+
+  // Marks that the learner has left the splash (clicked Begin/Resume). After
+  // this, a late LRS hydrate won't overwrite their in-session state.
+  const markStarted = useCallback(() => {
+    startedRef.current = true;
   }, []);
 
   /**
@@ -196,6 +233,10 @@ export function useGame() {
           ...s,
           screen: 'round-select',
           isPracticeMode: false,
+          // Restore currentRound to the genuine next round - startPracticeRound
+          // left it pointing at the replayed earlier round. Without this the
+          // engine's currentRound stays stale until a reload.
+          currentRound: firstUnclearedRound(s.roundStars) ?? s.currentRound,
           lastConversationGrade: null,
           conversationInProgress: null,
           selectedPartnerId: null,
@@ -229,14 +270,17 @@ export function useGame() {
    */
   const onEnterRound = useCallback((round: number) => {
     setState((s) => {
-      // The learner's genuine current round (the tile Round Select marks
-      // "Current") enters the real main run; any already-cleared round is
-      // a retry and goes to Practice Mode. Keying off !cleared (not just
-      // round === currentRound) means a resumed learner continues their
-      // run instead of being dropped into practice, and a cleared tile is
-      // always a practice retry even if currentRound happens to match it.
+      // Decide main-run vs practice off the SAME source Round Select uses to
+      // mark the "Current" tile - the first uncleared round derived from
+      // roundStars - NOT the engine's mutable `currentRound`. After a practice
+      // replay of an earlier round, `currentRound` is left pointing at that
+      // earlier round; keying off it would then wrongly drop the genuine next
+      // round into Practice Mode (breaking advanceRound, the Level
+      // celebrations, and the milestone xAPI) until a reload. firstUnclearedRound
+      // is immune to that.
       const cleared = (s.roundStars[round] ?? 0) >= 1;
-      if (round === s.currentRound && !cleared) {
+      const activeRound = firstUnclearedRound(s.roundStars);
+      if (round === activeRound && !cleared) {
         return enterRound(s, round);
       }
       return startPracticeRound(s, round);
@@ -298,7 +342,17 @@ export function useGame() {
 
   const onRestart = useCallback(() => {
     clearPersistedState();
-    setState(createInitialState());
+    // Re-seed the learner's name from the LMS launch actor, same as the
+    // initial boot - a reset wipes saved progress, but the learner's
+    // LMS-provided identity should survive (otherwise the name reverts to
+    // the Name_Var placeholder). No-ops to the default outside an LMS.
+    const lmsName = getLmsStudentName();
+    const fresh = createInitialState();
+    setState(
+      lmsName
+        ? { ...fresh, learnerProfile: { ...fresh.learnerProfile, playerName: lmsName } }
+        : fresh,
+    );
   }, []);
 
   /**
@@ -525,6 +579,7 @@ export function useGame() {
     state,
     score,
     goToScreen,
+    markStarted,
     onSelectPartner,
     onStartConversation,
     onConversationChoice,

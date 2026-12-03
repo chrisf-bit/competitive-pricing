@@ -21,6 +21,7 @@ interface SplashScreenProps {
 export function SplashScreen({ onBegin, onReset, hasProgress }: SplashScreenProps) {
   const [showBegin, setShowBegin] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setShowBegin(true), 4000);
@@ -87,7 +88,7 @@ export function SplashScreen({ onBegin, onReset, hasProgress }: SplashScreenProp
           pointerEvents: 'none',
         }}
       >
-        V9
+        V10
       </div>
 
       {/* Centered content group: title + Begin/loader + Reset. In normal
@@ -255,30 +256,27 @@ export function SplashScreen({ onBegin, onReset, hasProgress }: SplashScreenProp
           ) : (
             <button
               onClick={() => {
-                let ok = true;
-                try {
-                  ok = window.confirm(
-                    'Reset all saved progress and start fresh? This clears clearance status and round stars for this learner.',
-                  );
-                } catch {
-                  ok = true;
+                // Two-step in-app confirm (no window.confirm, which a
+                // locked-down LMS iframe can suppress - returning false and
+                // silently no-op'ing the reset).
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                  return;
                 }
-                if (ok) {
-                  onReset();
-                  setResetDone(true);
-                }
+                onReset();
+                setResetDone(true);
               }}
               style={{
                 background: 'none',
                 border: 'none',
-                color: 'rgba(255,255,255,0.4)',
-                fontSize: 12,
+                color: confirmReset ? 'var(--brand-yellow)' : 'rgba(255,255,255,0.55)',
+                fontSize: 12.5,
                 letterSpacing: '0.04em',
                 textDecoration: 'underline',
                 cursor: 'pointer',
               }}
             >
-              Reset progress
+              {confirmReset ? 'Tap again to reset all progress' : 'Reset progress'}
             </button>
           )}
         </motion.div>

@@ -147,7 +147,10 @@ export default function App() {
     const inClearance =
       !state.level0Progress.cleared && state.screen.startsWith('l0-');
     const checks = state.level0Progress.knowledgeCheckResults.length;
-    const grew = inClearance && checks > prevClearanceChecksRef.current;
+    // Guard on !showSplash so a resumed mid-clearance launch (results already
+    // > 0 on first run) doesn't flash a false "Progress saved" behind the splash.
+    const grew =
+      !showSplash && inClearance && checks > prevClearanceChecksRef.current;
     prevClearanceChecksRef.current = checks;
     if (!grew) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -155,6 +158,7 @@ export default function App() {
     const t = setTimeout(() => setShowSavedToast(false), 2500);
     return () => clearTimeout(t);
   }, [
+    showSplash,
     state.screen,
     state.level0Progress.knowledgeCheckResults.length,
     state.level0Progress.cleared,
@@ -171,7 +175,10 @@ export default function App() {
       state.screen.startsWith('l0-');
     return (
       <SplashScreen
-        onBegin={() => setShowSplash(false)}
+        onBegin={() => {
+          game.markStarted();
+          setShowSplash(false);
+        }}
         onReset={game.onRestart}
         hasProgress={hasSavedProgress}
       />
@@ -601,7 +608,9 @@ export default function App() {
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              background: 'var(--success)',
+              // Darker than --success (#008a0e, ~4.4:1) so white text clears
+              // WCAG AA (~6.8:1).
+              background: '#006b0b',
               color: 'var(--white)',
               padding: '8px 16px',
               borderRadius: 999,

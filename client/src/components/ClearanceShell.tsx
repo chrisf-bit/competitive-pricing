@@ -139,19 +139,22 @@ function ClearanceSaveHint() {
     <div
       style={{
         flexShrink: 0,
-        padding: '6px 28px',
+        padding: '9px 28px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 7,
-        background: 'rgba(0,0,0,0.12)',
-        borderBottom: '1px solid rgba(255,255,255,0.05)',
-        fontSize: 11,
-        color: 'rgba(255,255,255,0.45)',
+        gap: 8,
+        background: 'rgba(0,0,0,0.18)',
+        borderBottom: '1px solid rgba(255,255,255,0.08)',
+        // WCAG 2.1 AA: 13px normal text needs >= 4.5:1. At 0.88 white on this
+        // dark bar the contrast is ~11:1 (comfortably AA/AAA).
+        fontSize: 13,
+        fontWeight: 500,
+        color: 'rgba(255,255,255,0.88)',
         textAlign: 'center',
       }}
     >
-      <Save size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
+      <Save size={15} style={{ opacity: 0.85, flexShrink: 0 }} />
       <span>
         Finish the activity you're on before leaving - progress saves as you complete each one.
       </span>
