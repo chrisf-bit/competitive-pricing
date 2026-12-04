@@ -15,7 +15,12 @@
  */
 
 const XAPI_VERSION = '1.0.2'; // target LRS caps at 1.0.2; 1.0.3 is rejected
-const NS = 'https://booking.com/xapi/rate-right'; // object-id namespace
+// Activity-id root + object-id namespace. Bumped to -v2 so this package is a
+// fresh xAPI identity: Docebo tracks it independently of any earlier Rate
+// Right upload (prior test progress/completion keyed to the old id no longer
+// bleeds into a new course), and resume State docs (scoped activity+agent)
+// start clean. Must match the <activity id> in public/tincan.xml.
+const NS = 'https://booking.com/xapi/rate-right-v2'; // object-id namespace
 const EXT = 'https://booking.com/xapi/ext'; // extension-key namespace
 const ADL = 'http://adlnet.gov/expapi/verbs';
 const ACT = 'http://adlnet.gov/expapi/activities';

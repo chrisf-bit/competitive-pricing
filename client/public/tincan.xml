@@ -7,7 +7,7 @@
 -->
 <tincan xmlns="http://projecttincan.com/tincan.xsd">
   <activities>
-    <activity id="https://booking.com/xapi/rate-right" type="http://adlnet.gov/expapi/activities/course">
+    <activity id="https://booking.com/xapi/rate-right-v2" type="http://adlnet.gov/expapi/activities/course">
       <name>Rate Right</name>
       <description lang="en-US">Booking.com pricing learning simulation.</description>
       <launch lang="en-US">index.html</launch>
